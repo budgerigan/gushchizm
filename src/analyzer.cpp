@@ -13,7 +13,8 @@ Analyzer::Analyzer() {
 void Analyzer::reset() {
     ring.fill({}); samples.fill({}); bars.fill(0); peaks.fill(0); hold.fill(0);
     levels.fill(0); maxLevels.fill(0); recent.fill(0); history.fill({});
-    changed=false; pos=head=0;
+    traces.fill({}); traceHead=0;
+    changed=false; pos=head=0; updates=0;
 }
 void Analyzer::feed(const Frame* pcm,std::size_t n) {
     for (std::size_t i=0;i<n;++i) {
@@ -54,18 +55,27 @@ bool Analyzer::update(float dt) {
             fft[i+k+size/2]=a-b;
         }
     }
-    const float fall=std::exp(-dt*7.f);
+    // A linear slope in dB keeps the decay independent of signal strength.
+    constexpr float release=120.f/72.f;
+    constexpr float peakHold=.24f;
     for (int i=1;i<=bins;++i) {
         // Averaging powers at positive and negative frequencies cancels cross terms,
         // including for L = -R. Hann coherent gain = 1/2.
         float power=(std::norm(fft[i])+std::norm(fft[N-i]))*(4.f/(N*N));
         float db=10*std::log10(std::max(1e-12f,power));
         float v=std::clamp(1.f+db/72.f,0.f,1.f);
-        bars[i]=std::max(v,bars[i]*fall);
-        if (v>=peaks[i]) { peaks[i]=v; hold[i]=0.19f; }
-        else if (hold[i]>0) hold[i]-=dt;
-        else peaks[i]=std::max(bars[i],peaks[i]-dt*0.83f);
+        bars[i]=std::max(v,bars[i]-dt*release);
+        if (v>=peaks[i]) { peaks[i]=v; hold[i]=peakHold; }
+        else {
+            // Held markers accelerate gently after the hold interval.
+            hold[i]=std::max(-.5f,hold[i]-dt);
+            float speed=hold[i]>0 ? 0.f : .3f-hold[i]*1.3f;
+            peaks[i]=std::max(bars[i],peaks[i]-dt*speed);
+        }
     }
+    traceHead=(traceHead+1)%trailLength;
+    std::copy_n(scope(traceSamples),traceSamples,traces[traceHead].begin());
+    ++updates;
     head=(head+1)%columns;
     for (int i=0;i<historyBands;++i) history[head][i]=band(i,historyBands);
     return true;

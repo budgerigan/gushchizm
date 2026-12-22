@@ -45,18 +45,42 @@ char32_t plain(char32_t c) {
     if (c==U'…') return '~';
     return c;
 }
+
+// Choose the nearer of the xterm colour cube and its fine-grained grey ramp.
+// Dark backgrounds and subtle graduations are common in the instrument views.
+int indexed(int rgb) {
+    auto cube=[](int v) { return v<48 ? 0 : v<115 ? 1 : (v-35)/40; };
+    auto value=[](int n) { return n==0 ? 0 : 55+40*n; };
+    auto square=[](int x) { return x*x; };
+    int r=rgb>>16, g=(rgb>>8)&255, b=rgb&255;
+    int ri=cube(r), gi=cube(g), bi=cube(b);
+    int grey=std::clamp(((r+g+b)/3-3)/10,0,23);
+    int k=grey*10+8;
+    int greyError=square(r-k)+square(g-k)+square(b-k);
+    int cubeError=square(r-value(ri))+square(g-value(gi))+square(b-value(bi));
+    return greyError<cubeError ? 232+grey : 16+ri*36+gi*6+bi;
+}
+void colorCode(std::string& out,int rgb,bool trueColor) {
+    if (!trueColor) { out+="5;"+std::to_string(indexed(rgb)); return; }
+    out+="2;"+std::to_string(rgb>>16)+";"+std::to_string((rgb>>8)&255)+";"+std::to_string(rgb&255);
+}
 }
 void Screen::begin(int columns,int rows) {
     columns=std::clamp(columns,1,420);
     rows=std::clamp(rows,1,160);
     full=columns!=w || rows!=h;
     w=columns; h=rows;
+    background=0;
     frame.assign(w*h,{});
     if (full) old.resize(w*h);
 }
+void Screen::clear(int bg) {
+    background=bg;
+    std::fill(frame.begin(),frame.end(),Cell{' ',0xffffff,bg});
+}
 void Screen::put(int x,int y,char32_t ch,int fg,int bg) {
     if (x>=0 && x<w && y>=0 && y<h)
-        frame[y*w+x]={ascii?plain(ch):ch,fg,bg};
+        frame[y*w+x]={ascii?plain(ch):ch,fg,bg<0?background:bg};
 }
 void Screen::fill(int x,int y,int count,int bg,char32_t ch,int fg) {
     for (int i=0;i<count;++i) put(x+i,y,ch,fg,bg);
@@ -100,9 +124,9 @@ std::string Screen::flush() {
             bool fg=c.fg!=prevFg && c.glyph!=' ', bg=c.bg!=prevBg;
             if (fg || bg) {
                 out+="\x1b[";
-                if (fg) { out+="38;5;"+std::to_string(c.fg); prevFg=c.fg; }
+                if (fg) { out+="38;"; colorCode(out,c.fg,trueColor); prevFg=c.fg; }
                 if (fg && bg) out+=';';
-                if (bg) { out+="48;5;"+std::to_string(c.bg); prevBg=c.bg; }
+                if (bg) { out+="48;"; colorCode(out,c.bg,trueColor); prevBg=c.bg; }
                 out+='m';
             }
             append(out,c.glyph);

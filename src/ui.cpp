@@ -18,7 +18,6 @@ std::string format(const fs::path& path) {
     return ext;
 }
 namespace {
-using namespace ink;
 std::string two(int n) {return (n<10?"0":"")+std::to_string(n);}
 std::string clockText(Frames frames) {
     int t=int(frames/Rate);
@@ -31,65 +30,77 @@ std::string real(double d) {
 }
 std::string name(const fs::path& p) {return p.empty()?"Midnight Bus":utf(p.filename());}
 
-void title(Screen& s,const State& v) {
-    s.fill(0,0,s.w,aqua);
-    int x=s.text(0,0," ░▒▓ gushchizm ",black,aqua);
-    x=s.text(x,0," 1.0 ",ice,deep);
-    std::string mode=v.panel==Panel::Files?"FILES":v.panel==Panel::Help?"HELP":
-                     v.panel==Panel::Queue?"QUEUE":"PLAYER";
-    const std::string badge=v.noDevice ? " NO DEVICE   T RETRY " :
-                            v.silent ? " SILENT MODE " : mode+"  ";
-    constexpr std::string_view tagline="TERMINAL MUSIC PLAYER";
-    const int reserved=int(badge.size())+(v.noDevice || v.silent ? 0 : 5);
-    if (x+int(tagline.size())+3+reserved<=s.w)
-        s.text(x+1,0,tagline,black,aqua);
-    if (v.silent || v.noDevice) s.right(s.w,0,badge,black,v.noDevice?orange:yellow);
-    else s.right(s.w-2,0,badge+"▓▒░",black,aqua);
-}
-void nowPlaying(Screen& s,const State& v) {
-    const auto& p=v.player;
-    const auto& i=p.info;
-    const auto& path=v.queue[v.index];
-    const bool fail=!p.error.empty();
-    std::string flag=fail?" ERROR ":v.stopped?" STOP  ":p.paused?" PAUSE ":!p.ready?" LOAD  ":" PLAY  ";
-    s.text(1,1,flag,black,fail?red:p.paused||v.stopped?gold:green);
-    auto times=clockText(p.position)+" / "+(i.duration?clockText(i.duration):"--:--");
-    auto track=i.title.empty()?name(path):i.title;
-    s.text(9,1,track,white,black,s.w-11-int(times.size()));
-    s.right(s.w-1,1,times,yellow);
-    std::string meta=two(v.index+1)+"/"+two(int(v.queue.size()))+"  "+format(path);
-    if (p.ready && s.w>=69) {
-        auto rate=i.sourceRate%1000 ? real(i.sourceRate/1000.) : std::to_string(i.sourceRate/1000);
-        meta+="  "+rate+" kHz  "+(i.channels==1?"MONO":i.channels==2?"STEREO":std::to_string(i.channels)+" CH");
-    }
-    s.text(1,2,meta,ice);
-    auto repeat=v.repeat==Repeat::One?"ONE":v.repeat==Repeat::All?"ALL":"OFF";
-    std::string control=std::string("RPT ")+repeat+"   "+(v.muted?"MUTED":"VOL "+std::to_string(v.volume)+"%");
-    s.right(s.w-1,2,control,silver);
-    const int start=int(meta.size())+3;
-    s.text(start,2,i.artist,gold,black,std::max(0,s.w-start-int(control.size())-3));
-    int n=s.w-2;
-    int pos=i.duration ? int(std::min(1.0,double(p.position)/i.duration)*(n-1)) : 0;
-    s.fill(1,3,n,black,U'─',bluegray);
-    s.fill(1,3,pos,black,U'━',aqua);
-    s.put(1+pos,3,U'◆',white);
+void wordmark(Screen& s,int x,int y,const Palette& p) {
+    s.text(x,y,"▂▄▆",p.accent);
+    s.text(x+4,y,"gushchizm",p.text);
 }
 
-int barColor(float t) {
-    if (t>0.88f) return red;
-    if (t>0.76f) return orange;
-    if (t>0.65f) return gold;
-    if (t>0.53f) return lime;
-    if (t>0.35f) return green;
-    if (t>0.16f) return aqua;
-    return 32;
+void nowPlaying(Screen& s,const State& v,const Palette& p,int pad) {
+    const auto& player=v.player;
+    const auto& info=player.info;
+    int right=s.w-pad;
+    auto elapsed=clockText(player.position);
+    auto duration=info.duration?clockText(info.duration):"--:--";
+    int clockX=right-int(elapsed.size()+duration.size())-3;
+    int edge=clockX-2;
+    wordmark(s,pad,1,p);
+    int x=pad+(s.w<80?15:19);
+    std::string flag=!player.error.empty()?"ERROR":v.stopped?"STOP":player.paused?"PAUSE":
+                     !player.ready?"LOAD":v.muted?"MUTE":"";
+    if (!flag.empty()) x=s.text(x,1,flag,p.accent)+1;
+    auto track=info.title.empty()?name(v.queue[v.index]):info.title;
+    x=s.text(x,1,track,p.text,p.bg,edge-x);
+    if (!info.artist.empty() && edge-x>=10) {
+        s.put(x+2,1,U'·',p.sub);
+        s.text(x+5,1,info.artist,p.dim,p.bg,edge-x-5);
+    }
+    s.text(clockX,1,elapsed,p.text);
+    s.right(right,1," / "+duration,p.dim);
+    int width=right-pad;
+    int pos=info.duration ? int(std::lround(std::min(1.0,double(player.position)/info.duration)*(width-1))) : 0;
+    s.fill(pad,2,width,p.bg,U'─',p.faint);
+    s.fill(pad,2,pos,p.bg,U'─',p.accent);
+    s.put(pad+pos,2,U'◆',p.accent);
 }
-std::string hz(int bin) {
-    int freq=int(std::round(Analyzer::hz(bin)));
-    return freq<1000 ? std::to_string(freq) : (freq%1000<50 ?
-           std::to_string(freq/1000) : real(freq/1000.0))+"k";
+
+void controls(Screen& s,const State& v,const Palette& p,int pad) {
+    const int row=s.h-2, right=s.w-pad;
+    s.fill(pad,row-1,s.w-2*pad,p.bg,U'─',p.faint);
+    const char* labels[]={"RIDGE","DECK","VECTOR","SPECTRUM","SCOPE","HISTORY","SPLIT"};
+    int first=v.mode<3 ? 0 : 3, end=first==0?3:7;
+    int x=pad;
+    if (s.w<74) { first=v.mode; end=first+1; }
+    for (int i=first;i<end;++i) {
+        s.put(x,row,'1'+i,i==v.mode?p.accent:p.sub);
+        x=s.text(x+2,row,labels[i],i==v.mode?p.text:p.sub)+(s.w>=90?4:2);
+    }
+    if (s.w<74) x=s.text(x,row,"V Next",p.sub)+2;
+    s.right(right,row,"? Help",p.dim);
+    int r=right-8;
+    auto tag=[&](std::string_view text,int color) {
+        if (r-int(text.size())<x) return;
+        s.right(r,row,text,color);
+        r-=int(text.size())+3;
+    };
+    if (v.noDevice) tag("NO DEVICE  T Retry",p.warning);
+    else if (v.silent) tag("SILENT",p.dim);
+    if (v.repeat!=Repeat::Off) tag(v.repeat==Repeat::One?"RPT 1":"RPT ALL",p.accent);
+    if (v.muted) tag("MUTED",p.accent);
+    else if (r-x>=14) {
+        s.text(r-14,row,"VOL",p.dim);
+        for (int i=0;i<10;++i) s.put(r-10+i,row,U'▎',i*10<v.volume?p.accent:p.faint);
+        r-=17;
+    } else tag(std::to_string(v.volume)+"%",p.dim);
+    if (v.theme!=Theme::Auto) tag(themes[static_cast<int>(v.theme)],p.accent);
+    const auto& i=v.player.info;
+    if (v.player.ready) {
+        tag(i.channels==1?"MONO":i.channels==2?"STEREO":std::to_string(i.channels)+" CH",p.dim);
+        auto rate=i.sourceRate%1000 ? real(i.sourceRate/1000.) : std::to_string(i.sourceRate/1000);
+        tag(rate+" kHz",p.dim);
+    }
 }
-void spectrum(Screen& s,const Analyzer& a,int y,int h) {
+
+void spectrum(Screen& s,const Analyzer& a,int y,int h,const Palette& p) {
     const int barW=s.w>=112?2:1, step=barW+1;
     const int n=(s.w-8)/step;
     const int left=5+(s.w-6-step*n)/2;
@@ -97,8 +108,8 @@ void spectrum(Screen& s,const Analyzer& a,int y,int h) {
     for (int d=0;d<72;d+=12) {
         int f=y+int(std::round(rows*d/72.f));
         if ((rows<4 && d%36) || (rows>=4 && rows<9 && d%24)) continue;
-        s.right(4,f,d?"-"+std::to_string(d):"0",dim);
-        for (int x=left;x<left+n*step;x+=step) s.put(x,f,U'·',grid);
+        s.right(4,f,d?"-"+std::to_string(d):"0",p.sub);
+        for (int x=left;x<left+n*step;x+=step) s.put(x,f,U'·',p.faint);
     }
     int last=-10;
     for (int i=0;i<n;++i) {
@@ -109,67 +120,33 @@ void spectrum(Screen& s,const Analyzer& a,int y,int h) {
             int sub=std::clamp(height-j*8,0,8);
             float ratio=(j+0.5f)/rows;
             if (sub) for (int dx=0;dx<barW;++dx)
-                s.put(x+dx,y+rows-1-j,0x2580+sub,barColor(ratio));
+                s.put(x+dx,y+rows-1-j,0x2580+sub,mix(p.sub,p.trace,.3f+.7f*ratio));
         }
         int peakY=std::min(rows-1,int(peak*rows));
         if (peak>0.028f && peakY*8>=height)
-            for (int dx=0;dx<barW;++dx) s.put(x+dx,y+rows-1-peakY,U'▔',peak>.75f?yellow:ice);
+            for (int dx=0;dx<barW;++dx) s.put(x+dx,y+rows-1-peakY,U'▔',p.peak);
         if (x-last>=9 && x+5<s.w) {
-            auto label=hz(Analyzer::edge(i,n));
-            s.text(x,y+rows,label,silver);
+            auto label=frequency(Analyzer::edge(i,n));
+            s.text(x,y+rows,label,p.dim);
             last=x;
         }
     }
-    s.text(2,y+rows,"Hz",dim);
+    s.text(2,y+rows,"Hz",p.sub);
 }
 
-void oscilloscope(Screen& s,const Analyzer& a,int y,int h) {
-    constexpr int samples=960;
-    const auto* pcm=a.scope(samples);
-    const int w=s.w-6;
-    float peak=0.0f;
-    for (int i=0;i<samples;++i)
-        peak=std::max({peak,std::abs(pcm[i].l),std::abs(pcm[i].r)});
-    // One scale for both channels preserves their relative amplitude.
-    const float gain=std::clamp(0.46f/std::max(peak,0.01f),0.46f,2.0f);
-    static constexpr int masks[2][4]={{1,2,4,64},{8,16,32,128}};
-    for (int c=0;c<2;++c) {
-        int top=y+c*(h/2), rows=h/2+(c?h%2:0);
-        int mid=top+rows/2;
-        const int color=c?gold:cyan;
-        s.put(1,mid,c?'R':'L',color);
-        for (int i=0;i<w;++i) {
-            s.put(4+i,mid,U'─',grid);
-            if (i%10==0) for (int k=0;k<rows;++k) s.put(4+i,top+k,k==mid-top?U'┼':U'·',bluegray);
-        }
-        std::vector<unsigned char> cells(w*rows,0);
-        int last=0;
-        for (int x=0;x<w*2;++x) {
-            auto frame=pcm[x*samples/(w*2)];
-            float value=c?frame.r:frame.l;
-            int pixel=std::clamp(int((0.5f-value*gain)*(4*rows-1)+0.5f),0,4*rows-1);
-            if (x==0) last=pixel;
-            for (int j=std::min(last,pixel);j<=std::max(last,pixel);++j)
-                cells[(j/4)*w+x/2]|=masks[x%2][j%4];
-            last=pixel;
-        }
-        for (int j=0;j<rows;++j) for (int x=0;x<w;++x) {
-            int dot=cells[j*w+x];
-            if (dot) s.put(4+x,top+j,0x2800+dot,color);
-        }
+void history(Screen& s,const Analyzer& a,int y,int h,const Palette& p) {
+    std::array<int,24> ramp{};
+    for (int i=0;i<24;++i) {
+        float t=i/23.f;
+        ramp[i]=t<.35f ? mix(p.bg,p.sub,t/.35f) : mix(p.sub,p.peak,(t-.35f)/.65f);
     }
-}
-int heat(float level) {
-    static constexpr int colors[]={16,17,18,19,20,26,32,38,44,50,48,82,154,226,220,214,208,202,196,203,213,225,231};
-    return colors[std::clamp(int(level*25),0,22)];
-}
-void history(Screen& s,const Analyzer& a,int y,int h) {
+    auto heat=[&](float v) { return ramp[std::clamp(int(v*26),0,23)]; };
     int w=s.w-9;
     for (int row=0;row<h;++row) {
         auto index=[&](int half){return (2*h-2*row-half)*Analyzer::historyBands/(2*h);};
         if (!(row%3) || row==h-1) {
             int band=index(row==h-1?2:0);
-            s.right(6,y+row,hz(Analyzer::edge(band,Analyzer::historyBands)),silver);
+            s.right(6,y+row,frequency(Analyzer::edge(band,Analyzer::historyBands)),p.dim);
         }
         for (int x=0;x<w;++x) {
             auto& slice=a.past(w-1-x);
@@ -184,139 +161,149 @@ void history(Screen& s,const Analyzer& a,int y,int h) {
         }
     }
 }
-void meters(Screen& s,const Analyzer& a,int y) {
+void meters(Screen& s,const Analyzer& a,int y,const Palette& p) {
     int n=s.w-15;
     auto db=[](float v){return 20*std::log10(std::max(v,0.00001f));};
     for (int c=0;c<2;++c) {
-        s.put(1,y+c,c?'R':'L',c?gold:ice);
+        s.put(1,y+c,c?'R':'L',p.dim);
         float val=db(a.level(c)), peak=db(a.maximum(c));
         int pos=std::clamp(int((peak+48)*n/48),0,n-1);
         for (int j=0;j<n;++j) {
             float t=(j+0.5f)/n;
-            int color=t<0.72f?green:t<0.9f?gold:red;
-            s.put(3+j,y+c,t<1.f+val/48.f?U'▰':U'·',t<1.f+val/48.f?color:grid);
+            int color=t<.90f?p.trace:p.warning;
+            s.put(3+j,y+c,t<1.f+val/48.f?U'▌':U'·',t<1.f+val/48.f?color:p.faint);
         }
-        if (peak>-48) s.put(3+pos,y+c,U'▌',white);
-        s.right(s.w-1,y+c,val<=-99?"--.- dB":real(val)+" dB",silver);
+        if (peak>-48) s.put(3+pos,y+c,U'▌',p.peak);
+        s.right(s.w-1,y+c,dbLabel(a.level(c)),p.dim);
     }
 }
-void player(Screen& s,const State& v,const Analyzer& a) {
-    nowPlaying(s,v);
-    int line=4;
-    s.fill(0,line,s.w,deep);
-    const char* labels[]={"1 SPECTRUM","2 OSCILLOSCOPE","3 HISTORY","4 SPLIT"};
-    int x=1;
-    for (int i=0;i<4;++i) {
-        int bg=i==v.mode?ice:deep;
-        std::string label=s.w<56 ? std::string(labels[i]) : " "+std::string(labels[i])+" ";
-        x=s.text(x,line,label,i==v.mode?black:silver,bg)+1;
+void player(Screen& s,const State& v,const Analyzer& a,const Palette& p) {
+    int top=v.fullscreen?0:3, height=s.h-2*top;
+    int pad=s.w>=80?3:1;
+    if (!v.fullscreen) {
+        nowPlaying(s,v,p,pad);
+        controls(s,v,p,pad);
+        if (v.mode>=3 && height>=13) {
+            meters(s,a,top+height-2,p);
+            height-=3;
+        }
     }
-    const char* stats[]={"4096 FFT  /  -72 dB","L + R  /  20 ms","20 kHz  /  LIVE","FFT  /  L + R"};
-    if (s.w>=76) s.right(s.w-2,line,v.player.paused?"HOLD":stats[v.mode],ice,deep);
-    const int h=s.h-10;
-    if (v.mode==0) spectrum(s,a,5,h);
-    else if (v.mode==1) oscilloscope(s,a,5,h);
-    else if (v.mode==2) history(s,a,5,h);
-    else {
-        const int timeRows=std::max(2,2*((h+1)/5));
-        oscilloscope(s,a,5,timeRows);
-        spectrum(s,a,5+timeRows,h-timeRows);
+    switch (v.mode) {
+        case 0: ridge(s,a,top,height,p); break;
+        case 1: deck(s,a,top,height,p); break;
+        case 2: vectorScope(s,a,top,height,p); break;
+        case 3: spectrum(s,a,top,height,p); break;
+        case 4: oscilloscope(s,a,top,height,p); break;
+        case 5: history(s,a,top,height,p); break;
+        case 6: {
+            int rows=2*((height+1)/5);
+            oscilloscope(s,a,top,rows,p);
+            spectrum(s,a,top+rows,height-rows,p);
+            break;
+        }
     }
-    s.fill(1,s.h-5,s.w-2,black,U'─',bluegray);
-    meters(s,a,s.h-4);
-}
-void list(Screen& s,const State& v) {
-    bool files=v.panel==Panel::Files;
-    int n=files?int(v.files.size()):int(v.queue.size());
-    int cur=files?v.cursor:v.selected;
-    s.text(1,1,files?"FILES":"QUEUE",yellow);
-    std::string count=n?std::to_string(cur+1)+" / "+std::to_string(n):"0 / 0";
-    s.right(s.w-1,1,count,ice);
-    s.text(8,1,files?utf(v.folder):"Playback order",white,black,s.w-int(count.size())-11);
-    s.fill(0,2,s.w,deep);
-    s.text(1,2," NO.   NAME",ice,deep);
-    s.right(s.w-2,2,files?"FORMAT      SIZE":"FORMAT",ice,deep);
-    int rows=s.h-6;
-    int first=std::clamp(cur-rows/2,0,std::max(0,n-rows));
-    if (!n) s.text(2,4,"No music here. Press D for the demo.",silver);
-    for (int row=0;row<rows && first+row<n;++row) {
-        int i=first+row,y=row+3;
-        const auto& p=files?v.files[i].file:v.queue[i];
-        bool dir=files && v.files[i].directory;
-        bool active=v.hasTrack() && v.queue[v.index]==p && (files || i==v.index);
-        bool sel=i==cur;
-        int bg=sel?aqua:black, fg=sel?black:active?green:dir?ice:white;
-        s.fill(0,y,s.w,bg);
-        if (active) s.put(1,y,U'►',fg,bg);
-        else s.right(5,y,two(i+1),sel?black:dim,bg);
-        std::string label=dir && p==v.folder.parent_path()?"../":name(p)+(dir?"/":"");
-        s.text(8,y,label,fg,bg,s.w-(files?28:18));
-        s.right(s.w-(files?12:2),y,dir?"<DIR>":format(p),sel?black:dir?aqua:gold,bg);
-        if (files && !dir) s.right(s.w-2,y,real(v.files[i].bytes/1048576.)+" M",sel?black:silver,bg);
-    }
-    s.fill(0,s.h-3,s.w,deep);
-    s.text(1,s.h-3,v.hasTrack()?"Now    "+name(v.queue[v.index]):"Ready  /  WAV   MP3   FLAC",ice,deep,s.w-2);
-}
-void help(Screen& s) {
-    s.text(2,2,"KEYBOARD",yellow);
-    const char* rows[][2]={
-        {"Space","Pause or resume, restart after the last track"},
-        {"Left / Right","Seek 5 seconds back or forward"},
-        {"Up / Down   + / -","Volume in 5% steps"},
-        {"N / P   Home","Next / previous track, restart current"},
-        {"M    R","Mute, repeat off / all / one"},
-        {"1  2  3  4    V","Spectrum, scope, history, split, cycle"},
-        {"F    Tab","File selector, playback queue"},
-        {"Enter   Backspace","Play selection or open folder, parent folder"},
-        {"PgUp / PgDn","Move through files or queue"},
-        {"D    T","Start demo, reconnect audio device"},
-        {"Esc    ?    Q","Back, toggle this help, quit"}
-    };
-    for (int i=0;i<11 && i+4<s.h-2;++i) {
-        s.text(2,4+i,rows[i][0],ice);
-        s.text(22,4+i,rows[i][1],white,black,s.w-23);
-    }
-    if (s.h>=21) {
-        s.fill(2,16,s.w-4,black,U'─',bluegray);
-        s.text(2,17,"gushchizm  /  48 kHz stereo   ·   Hann window   ·   4096-point FFT",dim);
+    std::string status=v.notice;
+    if (status.empty() && !v.player.error.empty()) status=v.player.error;
+    if (status.empty() && v.stopped) status="Queue finished. Press Space to restart.";
+    if (!status.empty()) {
+        int row=v.fullscreen?s.h-1:s.h-3;
+        s.fill(0,row,s.w,p.bg);
+        s.text(pad,row,status,p.warning,p.bg,s.w-2*pad);
     }
 }
 
-void footer(Screen& s,const State& v) {
-    int y=s.h-1;
-    s.fill(0,y,s.w,slate);
-    int x=0;
-    auto key=[&](std::string k,std::string label) {
-        if (x+int(k.size()+label.size())+3>s.w) return;
-        x=s.text(x,y," "+k+" ",black,ice);
-        x=s.text(x,y," "+label+" ",white,slate);
+void list(Screen& s,const State& v,const Palette& p) {
+    bool files=v.panel==Panel::Files;
+    int n=files?int(v.files.size()):int(v.queue.size());
+    int cur=files?v.cursor:v.selected;
+    s.text(2,1,files?"FILES":"QUEUE",p.accent);
+    std::string count=n?std::to_string(cur+1)+" / "+std::to_string(n):"0 / 0";
+    s.right(s.w-2,1,count,p.dim);
+    s.text(9,1,files?utf(v.folder):"Playback order",p.text,p.bg,s.w-int(count.size())-13);
+    s.fill(2,2,s.w-4,p.bg,U'─',p.faint);
+    int rows=s.h-6;
+    int first=std::clamp(cur-rows/2,0,std::max(0,n-rows));
+    if (!n) s.text(2,4,"No music here. Press D for the demo.",p.dim);
+    for (int row=0;row<rows && first+row<n;++row) {
+        int i=first+row,y=row+3;
+        const auto& path=files?v.files[i].file:v.queue[i];
+        bool dir=files && v.files[i].directory;
+        bool active=v.hasTrack() && v.queue[v.index]==path && (files || i==v.index);
+        bool sel=i==cur;
+        int bg=sel?p.faint:p.bg, fg=active||dir?p.accent:p.text;
+        s.fill(1,y,s.w-2,bg);
+        if (sel) s.put(1,y,U'▌',p.accent,bg);
+        if (active) s.put(3,y,U'►',p.accent,bg);
+        else s.right(6,y,two(i+1),sel?p.text:p.sub,bg);
+        std::string label=dir && path==v.folder.parent_path()?"../":name(path)+(dir?"/":"");
+        s.text(8,y,label,fg,bg,s.w-(files?28:18));
+        s.right(s.w-(files?12:2),y,dir?"<DIR>":format(path),dir?p.accent:p.dim,bg);
+        if (files && !dir) s.right(s.w-2,y,real(v.files[i].bytes/1048576.)+" M",sel?p.text:p.dim,bg);
+    }
+    auto now=v.hasTrack()?"Now    "+name(v.queue[v.index]):"Ready  /  WAV   MP3   FLAC";
+    s.text(2,s.h-3,v.notice.empty()?now:v.notice,v.notice.empty()?p.dim:p.warning,p.bg,s.w-4);
+}
+
+void help(Screen& s,const Palette& p) {
+    const char* rows[][2]={
+        {"Space","Pause, resume or replay"},
+        {"Left / Right","Seek 5 seconds"},
+        {"Up / Down  + / -","Volume in 5% steps"},
+        {"N / P   Home","Next, previous, restart"},
+        {"M    R","Mute, repeat off / all / one"},
+        {"1  2  3","Ridge, deck, vector"},
+        {"4  5  6  7","Spectrum, scope, history, split"},
+        {"V    C","Next view, cycle palette"},
+        {"F    Esc","Fullscreen, back"},
+        {"O    Tab","Open files, queue"},
+        {"Enter   Backspace","Play or open, parent folder"},
+        {"PgUp / PgDn","Page through files or queue"},
+        {"D    T","Demo, reconnect audio"},
+    };
+    int y=s.h>=21?3:2;
+    if (s.h>=21) s.fill(2,2,s.w-4,p.bg,U'─',p.faint);
+    for (auto& row:rows) {
+        s.text(2,y,row[0],p.accent);
+        s.text(20,y++,row[1],p.text,p.bg,s.w-21);
+    }
+    if (s.h>=21) s.text(2,y+1,"48 kHz stereo   ·   Hann window   ·   4096 FFT",p.dim);
+}
+
+void footer(Screen& s,const State& v,const Palette& p) {
+    int x=2,y=s.h-1;
+    auto key=[&](std::string_view k,std::string_view label) {
+        if (x+int(k.size()+label.size())+2>s.w) return;
+        x=s.text(x,y,k,p.accent)+1;
+        x=s.text(x,y,label,p.dim)+2;
     };
     switch (v.panel) {
         case Panel::Files: key("Enter","Open"); key("BS","Parent"); key("D","Demo"); key("Esc","Back");break;
-        case Panel::Queue: key("Enter","Play");key("Tab","Back");key("F","Files");break;
+        case Panel::Queue: key("Enter","Play");key("Tab","Back");key("O","Files");break;
         case Panel::Help: key("Esc","Back");break;
-        case Panel::Player: key("Space",v.stopped?"Replay":v.player.paused?"Play":"Pause"); key("P/N","Track"); key("F","Files"); key("Tab","Queue"); break;
+        case Panel::Player: break;
     }
     if (v.panel!=Panel::Help) key("?","Help");
     key("Q","Quit");
-    if (!v.notice.empty()) s.text(1,y-1,v.notice,orange,black,s.w-2);
-    else if (v.panel==Panel::Player && !v.player.error.empty())
-        s.text(1,y-1,v.player.error,red,black,s.w-2);
-    else if (v.panel==Panel::Player)
-        s.text(1,y-1,v.stopped?"Queue finished. Press Space to restart.":
-           "Left/Right  Seek 5s     +/-  Volume     M  Mute     R  Repeat",dim,black,s.w-2);
 }
 }
+
 void paint(Screen& s,const State& v,const Analyzer& a) {
+    const auto& p=palette(v.theme,v.mode);
+    s.clear(p.bg);
     if (s.w<52 || s.h<17) {
-        s.text(0,0,"gushchizm  /  Resize to 52 x 17",ice);
-        s.text(0,1,"Q  Quit",white);
+        s.text(0,0,"gushchizm  /  Resize to 52 x 17",p.accent);
+        s.text(0,1,"Q  Quit",p.text);
         return;
     }
-    title(s,v);
-    if (v.panel==Panel::Help) help(s);
-    else if (v.panel==Panel::Player && v.hasTrack()) player(s,v,a);
-    else list(s,v);
-    footer(s,v);
+    if (v.panel==Panel::Player && v.hasTrack()) {
+        player(s,v,a,p);
+        return;
+    }
+    wordmark(s,2,0,p);
+    s.right(s.w-2,0,v.panel==Panel::Help?"KEYBOARD":v.noDevice?"NO DEVICE  T Retry":
+            v.silent?"SILENT MODE":"1.1",p.dim);
+    if (v.panel==Panel::Help) help(s,p);
+    else list(s,v,p);
+    footer(s,v,p);
 }
 }

@@ -67,7 +67,7 @@ class Player:
 def interactive(folder):
     with Player(folder, "--ascii", "--demo", "--view", "split") as p:
         first = p.read(6, until=b"Midnight Bus")
-        assert b"gushchizm  1.0 " in first, "Clipped player title"
+        assert b"gushchizm" in first, "Missing player title"
         p.read(.3)
         p.read(2, b" ", b"PAUSE")
         p.read(.15)
@@ -78,17 +78,38 @@ def interactive(folder):
         p.read(.15, b" ")
         for size in [(52,17), (80,24), (128,45), (42,9), (100,33)]:
             p.resize(*size)
-            for key, mode in [(b"1",b"SPECTRUM"), (b"2",b"OSCILLOSCOPE"),
-                              (b"3",b"HISTORY"), (b"4",b"SPLIT")]:
+            for key, mode in [(b"1", b"RIDGE"), (b"2", b"DECK"), (b"3", b"VECTOR"),
+                              (b"4", b"SPECTRUM"), (b"5", b"SCOPE"), (b"6", b"HISTORY"),
+                              (b"7", b"SPLIT")]:
                 if size[0] < 52:
                     p.read(2, key, b"Resize")
                     break
                 p.read(2, key, mode)
+        p.read(2, b"v", b"RIDGE")
+        p.read(2, b"c", b"amber")
+        p.read(2, b"C", b"phosphor")
+        p.read(.15, b"f")
+        p.resize(105, 28)
+        full = p.read(.4)
+        assert full and b"Midnight Bus" not in full and b"Help" not in full
+        p.read(2, b"\x1b", b"Midnight Bus")
         p.read(2, b"\t", b"QUEUE")
         p.read(.15, b"\t")
         p.read(2, b"?", b"KEYBOARD")
         p.quit(b"\x03")
         assert p.output.isascii(), "Non-ASCII graphics in --ascii mode"
+
+def startup(folder):
+    with Player(folder, "--demo", "--fullscreen", "--view", "vector",
+                "--palette", "ice", "--256") as p:
+        full = p.read(4, until=b"dB")
+        assert b"gushchizm" not in full and b"VECTOR" not in full
+        assert b"38;5;" in p.output and b"38;2;" not in p.output
+        p.read(2, b"f", b"VECTOR")
+        p.quit()
+    for flag in ("--palette", "--view"):
+        result = subprocess.run([binary, flag, "invalid"], capture_output=True, timeout=5)
+        assert result.returncode and b"invalid" in result.stderr
 
 def files(folder):
     for name in ("01 first.wav", "03 Тест.wav"):
@@ -105,11 +126,12 @@ def files(folder):
     with Player(folder) as p:
         p.read(5, until=b"FILES")
         p.read(.2, b"\x1b[B")
-        p.read(3, b"\r", b"PLAY")
-        p.read(2, b"f", b"FILES")
+        p.read(3, b"\r", b"RIDGE")
+        p.read(2, b"o", b"FILES")
         p.quit()
 
 with tempfile.TemporaryDirectory() as temp:
     interactive(Path(temp))
+    startup(Path(temp))
     files(Path(temp))
 print("Controls, screen sizes, queue, auto-skip, browser and terminal restoration passed.")

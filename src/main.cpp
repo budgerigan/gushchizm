@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -11,11 +12,14 @@
 namespace gushchizm {
 using namespace std::chrono_literals;
 namespace {
-constexpr auto usage=R"(gushchizm 1.0   /   Terminal music player
+constexpr auto usage=R"(gushchizm 1.1   /   Terminal music player
 Usage: gushchizm [options] [file or directory ...]
   No arguments      Open the file selector in this directory
   --demo            Play Midnight Bus, the built-in synth track
-  --view MODE       spectrum, scope, history or split
+  --view MODE       ridge (default), deck, vector, spectrum, scope, history, split
+  --palette NAME    auto (default), amber, phosphor, ice, ivory
+  --fullscreen      Fill the terminal with the visualizer
+  --256             Use indexed colours on terminals without true colour
   --volume 0-100    Initial playback level (default 65)
   --ascii           Use plain ASCII for interface graphics
   --silent          Run the analyzer without opening an audio device
@@ -25,7 +29,8 @@ Usage: gushchizm [options] [file or directory ...]
 
 MP3, FLAC and WAV. Directories are read one level deep.
 Space pause  Left/Right seek  Up/Down volume  N/P next/prev
-1/2/3/4 view   Tab queue   F files   D demo   ? help   Q quit
+1-7 view   V next view   C palette   F fullscreen   Esc back
+O files   Tab queue   D demo   ? help   Q quit
 )";
 
 bool supported(const fs::path& path) {
@@ -181,12 +186,21 @@ struct App {
         if (v.panel==Panel::Help) {v.panel=v.beforeHelp;return;}
         if (k==Escape) {
             if (v.panel!=Panel::Player && v.hasTrack()) v.panel=Panel::Player;
+            else if (v.panel==Panel::Player && v.fullscreen) v.fullscreen=false;
             else if (!v.hasTrack()) running=false;
             return;
         }
         if (k=='d') {v.queue={fs::path{}};v.panel=Panel::Player;failures=0;start(0);return;}
         if (k=='t' && v.hasTrack()) {v.silent=false;sound();return;}
-        if (k=='f') {
+        if (k=='f' && v.panel==Panel::Player) {
+            v.fullscreen=!v.fullscreen;
+            return;
+        }
+        if (k=='c') {
+            v.theme=static_cast<Theme>((static_cast<int>(v.theme)+1)%int(themes.size()));
+            return;
+        }
+        if (k=='o') {
             if (v.panel==Panel::Files && v.hasTrack()) v.panel=Panel::Player;
             else browse(v.hasTrack() && !v.queue[v.index].empty() ?
                         v.queue[v.index].parent_path() : v.folder);
@@ -238,9 +252,9 @@ struct App {
             Frames pos=k==Home ? 0 : k==Left ? (s.position>offset?s.position-offset:0) :
                        (len ? std::min(len-1,s.position+offset) : s.position+offset);
             start(v.index,pos,true);
-        } else if ((k>='1' && k<='4') || k=='v') {
+        } else if ((k>='1' && k<'1'+int(views.size())) || k=='v') {
             v.panel=Panel::Player;
-            v.mode=k=='v'?(v.mode+1)%4:k-'1';
+            v.mode=k=='v'?(v.mode+1)%int(views.size()):k-'1';
         }
     }
     int run() {
@@ -274,6 +288,8 @@ int launch(const std::vector<fs::path>& args) {
     auto app=std::make_unique<App>();
     auto& v=app->v;
     v.folder=fs::current_path();
+    if (const char* program=std::getenv("TERM_PROGRAM"))
+        app->screen.trueColor=std::string_view(program)!="Apple_Terminal";
     bool flags=true;
     for (std::size_t i=0;i<args.size();++i) {
         const auto& p=args[i];
@@ -281,8 +297,10 @@ int launch(const std::vector<fs::path>& args) {
         if (flags && arg=="--") { flags=false; continue; }
         if (flags && arg.starts_with('-')) {
             if (arg=="--help" || arg=="-h") {std::cout<<usage;return 0;}
-            else if (arg=="--version") {std::cout<<"gushchizm 1.0.0\n";return 0;}
+            else if (arg=="--version") {std::cout<<"gushchizm 1.1.0\n";return 0;}
             else if (arg=="--ascii") app->screen.ascii=true;
+            else if (arg=="--fullscreen") v.fullscreen=true;
+            else if (arg=="--256") app->screen.trueColor=false;
             else if (arg=="--silent") v.silent=true;
             else if (arg=="--demo") v.queue.emplace_back();
             else if (arg=="--volume" && i+1<args.size()) {
@@ -293,11 +311,14 @@ int launch(const std::vector<fs::path>& args) {
                 app->engine.setVolume(v.volume);
             } else if (arg=="--view" && i+1<args.size()) {
                 auto mode=utf(args[++i]);
-                if (mode=="spectrum") v.mode=0;
-                else if (mode=="scope") v.mode=1;
-                else if (mode=="history") v.mode=2;
-                else if (mode=="split") v.mode=3;
-                else throw std::runtime_error("Expected spectrum, scope, history or split");
+                auto pos=std::find(views.begin(),views.end(),mode);
+                if (pos==views.end()) throw std::runtime_error("Unknown view: "+mode+" (see --help)");
+                v.mode=int(pos-views.begin());
+            } else if (arg=="--palette" && i+1<args.size()) {
+                auto name=utf(args[++i]);
+                auto pos=std::find(themes.begin(),themes.end(),name);
+                if (pos==themes.end()) throw std::runtime_error("Unknown palette: "+name+" (see --help)");
+                v.theme=static_cast<Theme>(pos-themes.begin());
             } else throw std::runtime_error("Invalid option: "+arg+" (see --help)");
             continue;
         }

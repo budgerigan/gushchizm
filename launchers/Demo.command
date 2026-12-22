@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-exec ./gushchizm --demo --view split
+exec ./gushchizm --demo
