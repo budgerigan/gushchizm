@@ -1,0 +1,115 @@
+"""Exercise the actual player in an interactive terminal without using sound hardware."""
+import fcntl
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import wave
+
+binary = str(Path(sys.argv[1]).absolute())
+escape = re.compile(rb"\x1b\[\??[\d;]*[a-zA-Z]")
+
+class Player:
+    def __init__(self, path, *args):
+        self.master, self.slave = pty.openpty()
+        self.resize(80, 24)
+        self.initial = termios.tcgetattr(self.slave)
+        self.proc = subprocess.Popen([binary, "--silent", *args], cwd=path, stdin=self.slave,
+                                     stdout=self.slave, stderr=self.slave)
+        self.output = bytearray()
+
+    def resize(self, w, h):
+        size = struct.pack("HHHH", h, w, 0, 0)
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, size)
+
+    def read(self, seconds=0.15, key=b"", until=None):
+        if key:
+            os.write(self.master, key)
+        chunk = bytearray()
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if select.select([self.master], [], [], 0.02)[0]:
+                chunk.extend(os.read(self.master, 65536))
+                if until and until in escape.sub(b"", chunk):
+                    break
+            if self.proc.poll() is not None and not select.select([self.master], [], [], 0)[0]:
+                break
+        self.output.extend(chunk)
+        plain = escape.sub(b"", chunk)
+        if until:
+            assert until in plain, (until, plain[:300])
+        return plain
+
+    def quit(self, key=b"q"):
+        self.read(1, key)
+        assert self.proc.wait(timeout=3) == 0
+        assert termios.tcgetattr(self.slave) == self.initial, "Terminal attributes changed"
+        assert b"\x1b[?25h" in self.output and b"\x1b[?1049l" in self.output
+        assert b"Sanitizer" not in self.output and b"runtime error" not in self.output
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        os.close(self.master)
+        os.close(self.slave)
+
+def interactive(folder):
+    with Player(folder, "--ascii", "--demo", "--view", "split") as p:
+        first = p.read(6, until=b"Midnight Bus")
+        assert b"gushchizm  1.0 " in first, "Clipped player title"
+        p.read(.3)
+        p.read(2, b" ", b"PAUSE")
+        p.read(.15)
+        assert not p.read(.13), "A paused screen should stay still"
+        p.read(.25, b"\x1b[C")
+        p.resize(81, 24)
+        p.read(2, until=b"00:05")
+        p.read(.15, b" ")
+        for size in [(52,17), (80,24), (128,45), (42,9), (100,33)]:
+            p.resize(*size)
+            for key, mode in [(b"1",b"SPECTRUM"), (b"2",b"OSCILLOSCOPE"),
+                              (b"3",b"HISTORY"), (b"4",b"SPLIT")]:
+                if size[0] < 52:
+                    p.read(2, key, b"Resize")
+                    break
+                p.read(2, key, mode)
+        p.read(2, b"\t", b"QUEUE")
+        p.read(.15, b"\t")
+        p.read(2, b"?", b"KEYBOARD")
+        p.quit(b"\x03")
+        assert p.output.isascii(), "Non-ASCII graphics in --ascii mode"
+
+def files(folder):
+    for name in ("01 first.wav", "03 Тест.wav"):
+        with wave.open(str(folder / name), "wb") as stream:
+            stream.setparams((1, 2, 44100, 0, "NONE", "NONE"))
+            stream.writeframes(b"\x00\x10" * 26460)
+    (folder / "02 broken.mp3").write_bytes(b"not audio")
+    with Player(folder, ".") as p:
+        p.read(5, until=b"first.wav")
+        p.read(5, until=b"Cannot play")
+        p.read(5, until="Тест.wav".encode())
+        p.read(5, until=b"Queue finished")
+        p.quit()
+    with Player(folder) as p:
+        p.read(5, until=b"FILES")
+        p.read(.2, b"\x1b[B")
+        p.read(3, b"\r", b"PLAY")
+        p.read(2, b"f", b"FILES")
+        p.quit()
+
+with tempfile.TemporaryDirectory() as temp:
+    interactive(Path(temp))
+    files(Path(temp))
+print("Controls, screen sizes, queue, auto-skip, browser and terminal restoration passed.")

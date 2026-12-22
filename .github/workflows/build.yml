@@ -1,0 +1,59 @@
+name: Build and test gushchizm
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            os: windows-2022
+            flags: -A x64
+            executable: build/Release/gushchizm.exe
+            artifact: dist/
+          - target: macos-arm64
+            os: macos-15
+            flags: -DCMAKE_OSX_ARCHITECTURES=arm64
+            executable: build/gushchizm
+            artifact: gushchizm-macos-arm64.tar.gz
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release ${{ matrix.flags }}
+
+      - name: Compile
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+
+      - name: Stage player and instructions
+        run: |
+          cmake -E make_directory dist
+          cmake -E copy ${{ matrix.executable }} README.md dist/
+
+      # Preserve executable permissions across the Actions artifact download.
+      - name: Archive macOS binary
+        if: runner.os == 'macOS'
+        run: tar -czf gushchizm-macos-arm64.tar.gz -C dist gushchizm README.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gushchizm-${{ matrix.target }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
