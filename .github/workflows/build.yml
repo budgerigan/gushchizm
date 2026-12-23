@@ -17,6 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: linux-x64
+            os: ubuntu-22.04
+            archive: tar.gz
+          - target: linux-arm64
+            os: ubuntu-22.04-arm
+            archive: tar.gz
           - target: windows-x64
             os: windows-2022
             flags: -A x64
@@ -30,7 +36,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Build Linux audio libraries
+        if: runner.os == 'Linux'
+        run: |
+          sh scripts/ffmpeg-build.sh
+          echo "PKG_CONFIG_PATH=$PWD/ffmpeg/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Configure Linux release
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN/lib' -DCMAKE_EXE_LINKER_FLAGS='-static-libgcc -static-libstdc++'
+
       - name: Configure
+        if: runner.os != 'Linux'
         run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release ${{ matrix.flags }}
 
       - name: Compile
@@ -38,6 +57,14 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+
+      - name: Package and test the Linux installer and ALSA output
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/package-linux.sh
+          printf 'pcm.!default { type null }\n' > build/test-alsa.conf
+          ALSA_CONFIG_PATH="$PWD/build/test-alsa.conf" PULSE_SERVER=unix:/nonexistent \
+            python3 tests/integration.py "unpacked/gushchizm-${{ matrix.target }}/gushchizm" --audio-test
 
       - name: Package and test the macOS installer
         if: runner.os == 'macOS'
@@ -68,10 +95,19 @@ jobs:
           Expand-Archive -Path "$pkg.zip" -DestinationPath unpacked
           ./tests/install-windows.ps1 -PackageDir "./unpacked/$pkg"
 
+      - name: Save matching FFmpeg source
+        if: matrix.target == 'linux-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gushchizm-ffmpeg-source
+          path: ffmpeg-*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+
       - uses: actions/upload-artifact@v4
         with:
           name: gushchizm-${{ matrix.target }}
-          path: gushchizm-${{ matrix.target }}.zip
+          path: gushchizm-${{ matrix.target }}.${{ matrix.archive || 'zip' }}
           if-no-files-found: error
 
   # To publish, start the commit subject on main with "Release vX.Y.Z ".
@@ -94,10 +130,13 @@ jobs:
         run: |
           read -r _ tag _ <<< "$MESSAGE"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          assets=(gushchizm-macos-universal.zip gushchizm-windows-x64.zip)
+          assets=(gushchizm-macos-universal.zip gushchizm-windows-x64.zip
+                  gushchizm-linux-x64.tar.gz gushchizm-linux-arm64.tar.gz ffmpeg-*.tar.xz)
           sha256sum "${assets[@]}" > SHA256SUMS.txt
           gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "gushchizm $tag" \
-            --notes 'Added Ogg Vorbis, Opus, AIFF, AAC, M4A, Apple Lossless, MOD, XM, S3M and IT playback.
+            --notes 'Linux builds are available for x86-64 and ARM64 (glibc 2.35+). Extract the matching .tar.gz and run `./install-linux.sh` without sudo. The Linux packages include FFmpeg libraries (LGPL 2.1 or later). Their matching source archive is included in this release.
 
-          Extract the ZIP for your platform and run Install.command (macOS, Intel or Apple Silicon) or install-windows.cmd (Windows x64). Reopen your terminal and type `gushchizm`. Both packages include the player and update PATH for your account. The builds are not notarized or publisher-signed.'
+          On macOS or Windows, extract the ZIP and run `Install.command` or `install-windows.cmd`. These builds are not notarized or publisher-signed.
+
+          Reopen the terminal and run `gushchizm` from any folder.'

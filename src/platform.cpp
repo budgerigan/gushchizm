@@ -108,7 +108,7 @@ std::unique_ptr<Decoder> openFile(const std::filesystem::path& path) {
     case Codec::Builtin: return std::make_unique<FileDecoder>(path);
     case Codec::Ogg: return openOgg(path);
     case Codec::Tracker: return openTracker(path);
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
     case Codec::Media: return openMedia(path);
 #endif
     default: throw std::runtime_error("Unsupported audio format");

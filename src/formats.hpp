@@ -27,7 +27,7 @@ inline Codec codec(const fs::path& path) {
         return Codec::Builtin;
     if (ext == "OGG" || ext == "OGA" || ext == "OPUS") return Codec::Ogg;
     if (ext == "MOD" || ext == "XM" || ext == "S3M" || ext == "IT") return Codec::Tracker;
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
     if (ext == "M4A" || ext == "AAC" || ext == "ALAC") return Codec::Media;
 #endif
     return Codec::Unknown;

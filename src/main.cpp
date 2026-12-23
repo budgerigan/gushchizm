@@ -32,7 +32,11 @@ Directories are read one level deep.
 Space pause  Left/Right seek  Up/Down volume  N/P next/prev
 1-7 view   V next view   C palette   F fullscreen   Esc back
 O files   Tab queue   D demo   ? help   Q quit
-)";
+)"
+#ifdef __linux__
+"Uses FFmpeg libraries (LGPL 2.1 or later) for AAC and Apple Lossless.\n"
+#endif
+;
 
 std::vector<Entry> scan(const fs::path& path,bool folders,std::error_code& ec) {
     std::vector<Entry> result;

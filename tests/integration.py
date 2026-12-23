@@ -18,11 +18,12 @@ binary = str(Path(sys.argv[1]).absolute())
 escape = re.compile(rb"\x1b\[\??[\d;]*[a-zA-Z]")
 
 class Player:
-    def __init__(self, path, *args):
+    def __init__(self, path, *args, silent=True):
         self.master, self.slave = pty.openpty()
         self.resize(80, 24)
         self.initial = termios.tcgetattr(self.slave)
-        self.proc = subprocess.Popen([binary, "--silent", *args], cwd=path, stdin=self.slave,
+        flags = ["--silent"] if silent else []
+        self.proc = subprocess.Popen([binary, *flags, *args], cwd=path, stdin=self.slave,
                                      stdout=self.slave, stderr=self.slave)
         self.output = bytearray()
 
@@ -146,6 +147,18 @@ def mixed_queue(folder):
         p.read(5, until=b"gushchizm test")
         p.quit()
         assert b"ignore.txt" not in p.output
+
+if sys.argv[2:] == ["--audio-test"]:
+    # CI supplies an ALSA null PCM. Exercise a real audio callback and a packaged
+    # AAC decoder without requiring speakers on the runner.
+    track = Path(__file__).resolve().parent / "fixtures" / "tone.m4a"
+    with Player(track.parent, track.name, silent=False) as p:
+        p.read(10, until=b"Queue finished")
+        p.quit()
+        for error in (b"NO DEVICE", b"Cannot play", b"SILENT MODE"):
+            assert error not in p.output, error
+    print("Packaged AAC playback via ALSA passed.")
+    sys.exit(0)
 
 with tempfile.TemporaryDirectory() as temp:
     interactive(Path(temp))
