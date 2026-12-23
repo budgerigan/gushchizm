@@ -26,10 +26,15 @@ rem The PowerShell command is inline so installation needs no script policy chan
   "    $newPath += $dir;" ^
   "    if ($newPath.Length -ge 32767) { throw 'User PATH is too long.' };" ^
   "  };" ^
+  "  function FileDigest([string]$file) {" ^
+  "    $sha = [Security.Cryptography.SHA256]::Create();" ^
+  "    try { [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($file))).Replace('-', '') }" ^
+  "    finally { $sha.Dispose() }" ^
+  "  };" ^
   "  $old = $null;" ^
-  "  $hash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash;" ^
+  "  $hash = FileDigest $src;" ^
   "  if ([IO.File]::Exists($exe)) {" ^
-  "    $old = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;" ^
+  "    $old = FileDigest $exe;" ^
   "    if ($old -ne $hash -and (![IO.File]::Exists($stamp) -or [IO.File]::ReadAllText($stamp) -ne $old)) {" ^
   "      throw ('Existing file was not installed by gushchizm or has changed. Check ' + $exe)" ^
   "    };" ^
