@@ -20,13 +20,10 @@ jobs:
           - target: windows-x64
             os: windows-2022
             flags: -A x64
-            executable: build/Release/gushchizm.exe
-            artifact: dist/
-          - target: macos-arm64
+          - target: macos-universal
             os: macos-15
-            flags: -DCMAKE_OSX_ARCHITECTURES=arm64
-            executable: build/gushchizm
-            artifact: gushchizm-macos-arm64.tar.gz
+            flags: >-
+              '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
 
     steps:
       - uses: actions/checkout@v4
@@ -42,18 +39,61 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
-      - name: Stage player and instructions
-        run: |
-          cmake -E make_directory dist
-          cmake -E copy ${{ matrix.executable }} README.md dist/
-
-      # Preserve executable permissions across the Actions artifact download.
-      - name: Archive macOS binary
+      - name: Package and test the macOS installer
         if: runner.os == 'macOS'
-        run: tar -czf gushchizm-macos-arm64.tar.gz -C dist gushchizm README.md
+        run: |
+          pkg=gushchizm-macos-universal
+          mkdir "$pkg"
+          cp build/gushchizm README.md launchers/*.command "$pkg/"
+          cp install-macos.sh "$pkg/Install.command"
+          chmod +x "$pkg/"*.command
+          lipo "$pkg/gushchizm" -verify_arch arm64 x86_64
+          codesign --force --sign - "$pkg/gushchizm"
+          codesign --verify --all-architectures "$pkg/gushchizm"
+          zip -qrX "$pkg.zip" "$pkg"
+          unzip -q "$pkg.zip" -d unpacked
+          test -x "unpacked/$pkg/Install.command"
+          cmp install-macos.sh "unpacked/$pkg/Install.command"
+          sh tests/install-macos.sh "$PWD/unpacked/$pkg/gushchizm"
+
+      - name: Package and test the Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          $pkg = 'gushchizm-windows-x64'
+          New-Item -ItemType Directory -Path $pkg
+          Copy-Item build/Release/gushchizm.exe, README.md, install-windows.cmd -Destination $pkg
+          Compress-Archive -Path $pkg -DestinationPath "$pkg.zip"
+          Expand-Archive -Path "$pkg.zip" -DestinationPath unpacked
+          ./tests/install-windows.ps1 -PackageDir "./unpacked/$pkg"
 
       - uses: actions/upload-artifact@v4
         with:
           name: gushchizm-${{ matrix.target }}
-          path: ${{ matrix.artifact }}
+          path: gushchizm-${{ matrix.target }}.zip
           if-no-files-found: error
+
+  # To publish, start the commit subject on main with "Release vX.Y.Z ".
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gushchizm-*
+          merge-multiple: true
+      - name: Publish tested installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          read -r _ tag _ <<< "$MESSAGE"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          assets=(gushchizm-macos-universal.zip gushchizm-windows-x64.zip)
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "gushchizm $tag" \
+            --notes 'Extract the ZIP for your platform and run Install.command (macOS, Intel or Apple Silicon) or install-windows.cmd (Windows x64). Reopen your terminal and type `gushchizm`. Both packages include the player and update PATH for your account. The builds are not notarized or publisher-signed.'

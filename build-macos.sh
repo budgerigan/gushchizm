@@ -8,4 +8,7 @@ cmake --install build-mac --prefix "$PWD/build-mac/local" --config Release
 cp build-mac/local/bin/gushchizm ./gushchizm
 cp launchers/*.command .
 chmod +x gushchizm.command Demo.command
-echo "Ready. Launch with ./gushchizm --demo"
+if [ "${1:-}" = "--install" ]; then
+    exec sh ./install-macos.sh
+fi
+echo "Ready. Launch with ./gushchizm --demo or install with ./install-macos.sh"
