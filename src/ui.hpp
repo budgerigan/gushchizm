@@ -3,22 +3,26 @@
 #include "engine.hpp"
 #include "visualizers.hpp"
 #include <chrono>
-#include "formats.hpp"
+#include "drives.hpp"
 #include <vector>
 
 namespace gushchizm {
 using Time=std::chrono::steady_clock;
+enum class EntryKind { Track, Folder, Parent, Drives };
 struct Entry {
     fs::path file;
-    bool directory=false;
+    EntryKind kind=EntryKind::Track;
     std::uintmax_t bytes=0;
 };
-enum class Panel { Player, Files, Queue, Help };
+enum class Panel { Player, Files, Drives, Queue, Help };
 enum class Repeat { Off, All, One };
 struct State {
     std::vector<fs::path> queue;
     std::vector<Entry> files;
     fs::path folder;
+    std::vector<Drive> drives;
+    int driveCursor=0;
+    Panel beforeDrives=Panel::Files;
     int index=0, cursor=0, selected=0;
     int mode=0, volume=65;
     Theme theme=Theme::Auto;

@@ -135,7 +135,9 @@ jobs:
           sha256sum "${assets[@]}" > SHA256SUMS.txt
           gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "gushchizm $tag" \
-            --notes 'Linux builds are available for x86-64 and ARM64 (glibc 2.35+). Extract the matching .tar.gz and run `./install-linux.sh` without sudo. The Linux packages include FFmpeg libraries (LGPL 2.1 or later). Their matching source archive is included in this release.
+            --notes 'Press `L` to choose a drive from the player, file browser or queue. Use the arrow keys and `Enter` to open a volume, `R` to refresh or `Esc` to return. Backspace at a drive root also opens the list.
+
+          Linux builds are available for x86-64 and ARM64 (glibc 2.35+). Extract the matching .tar.gz and run `./install-linux.sh` without sudo. The Linux packages include FFmpeg libraries (LGPL 2.1 or later). Their matching source archive is included in this release.
 
           On macOS or Windows, extract the ZIP and run `Install.command` or `install-windows.cmd`. These builds are not notarized or publisher-signed.
 

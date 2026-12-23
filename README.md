@@ -34,7 +34,10 @@ gushchizm "song.flac"
 ```
 
 `1–3` Ridge, Deck, Vector · `4–7` Spectrum, Scope, History, Split · `C` Palette · `F` Fullscreen<br>
-`Space` Pause · `←/→` Seek · `+/−` Volume · `O` Files · `Tab` Queue · `?` Help · `Q` Quit
+`Space` Pause · `←/→` Seek · `+/−` Volume · `O` Files · `L` Drives · `Tab` Queue · `?` Help · `Q` Quit
+
+Press **L** to switch drives, **Enter** to open one, **R** to refresh the list or **Esc** to go back.
+Backspace at the root of a drive also opens the list.
 
 ## Build from source
 

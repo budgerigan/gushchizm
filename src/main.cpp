@@ -31,7 +31,7 @@ MP3, WAV, FLAC, AIFF, Ogg Vorbis, Opus, AAC, M4A, ALAC, MOD, XM, S3M, IT.
 Directories are read one level deep.
 Space pause  Left/Right seek  Up/Down volume  N/P next/prev
 1-7 view   V next view   C palette   F fullscreen   Esc back
-O files   Tab queue   D demo   ? help   Q quit
+O files   L drives   Tab queue   D demo   ? help   Q quit
 )"
 #ifdef __linux__
 "Uses FFmpeg libraries (LGPL 2.1 or later) for AAC and Apple Lossless.\n"
@@ -44,19 +44,20 @@ std::vector<Entry> scan(const fs::path& path,bool folders,std::error_code& ec) {
         auto p=it->path();
         std::error_code err;
         if (it->is_directory(err)) {
-            if (folders && !utf(p.filename()).starts_with('.')) result.push_back({p,true});
+            if (folders && !utf(p.filename()).starts_with('.')) result.push_back({p,EntryKind::Folder});
         } else if (supported(p) && it->is_regular_file(err)) {
             auto bytes=it->file_size(err);
-            result.push_back({p,false,err?0:bytes});
+            result.push_back({p,EntryKind::Track,err?0:bytes});
         }
     }
     std::sort(result.begin(),result.end(),[](auto& a,auto& b){
-        if (a.directory!=b.directory) return a.directory;
+        if (a.kind!=b.kind) return a.kind==EntryKind::Folder;
         return a.file.filename().native()<b.file.filename().native();
     });
-    if (folders) {
-        auto parent=path.parent_path();
-        if (!parent.empty() && parent!=path) result.insert(result.begin(),{parent,true});
+    if (folders && !ec) {
+        const bool atRoot=isDriveRoot(path);
+        result.insert(result.begin(),Entry{atRoot?fs::path{}:path.parent_path(),
+                                          atRoot?EntryKind::Drives:EntryKind::Parent});
     }
     return result;
 }
@@ -91,13 +92,30 @@ struct App {
         v.notice=std::move(text);
         v.noticeUntil=Time::now()+3s;
     }
+    void showDrives(bool refresh=false) {
+        auto focus=v.folder;
+        if (refresh) {
+            if (!v.drives.empty()) focus=v.drives[v.driveCursor].root;
+        } else {
+            v.beforeDrives=v.panel;
+            if (v.panel!=Panel::Files && v.hasTrack() && !v.queue[v.index].empty())
+                focus=v.queue[v.index];
+        }
+        v.drives=listDrives();
+        v.driveCursor=std::max(0,containingDrive(v.drives,focus));
+        v.panel=Panel::Drives;
+        v.notice.clear();
+        if (refresh) message("Drive list refreshed.");
+    }
     void browse(fs::path location) {
         auto previous=v.folder;
         std::error_code ec;
         auto folder=fs::absolute(location,ec).lexically_normal();
-        if (folder.filename().empty() && folder.has_parent_path()) folder=folder.parent_path();
+        if (ec) { message("Cannot open folder: "+ec.message()); return; }
+        if (folder.filename().empty() && folder.has_relative_path()) folder=folder.parent_path();
         auto entries=scan(folder,true,ec);
         if (ec) { message("Cannot read directory: "+ec.message()); return; }
+        if (v.panel==Panel::Drives) v.notice.clear();
         v.files=std::move(entries);
         v.folder=folder;
         v.cursor=0;
@@ -106,6 +124,22 @@ struct App {
         for (int i=0;i<int(v.files.size());++i)
             if (v.files[i].file==focus) { v.cursor=i; break; }
         v.panel=Panel::Files;
+    }
+    void openDrive() {
+        if (v.drives.empty()) return;
+        auto root=v.drives[v.driveCursor].root;
+        // A removed device can leave an empty mount directory behind.
+        auto current=listDrives();
+        if (std::none_of(current.begin(),current.end(),[&](const Drive& d){return d.root==root;})) {
+            showDrives(true);
+            message("Drive disconnected. Choose another drive.");
+            return;
+        }
+        browse(root);
+    }
+    void parentFolder() {
+        if (v.files.empty() || v.files.front().kind==EntryKind::Drives) showDrives();
+        else browse(v.folder.parent_path());
     }
     void sound() {
         device.reset();
@@ -140,10 +174,11 @@ struct App {
     void chooseFile() {
         if (v.files.empty()) return;
         auto& chosen=v.files[v.cursor];
-        if (chosen.directory) { browse(chosen.file); return; }
+        if (chosen.kind==EntryKind::Drives) { showDrives(); return; }
+        if (chosen.kind!=EntryKind::Track) { browse(chosen.file); return; }
         v.queue.clear();
         int selected=0;
-        for (const auto& entry:v.files) if (!entry.directory) {
+        for (const auto& entry:v.files) if (entry.kind==EntryKind::Track) {
             if (entry.file==chosen.file) selected=int(v.queue.size());
             v.queue.push_back(entry.file);
         }
@@ -185,6 +220,14 @@ struct App {
             return;
         }
         if (v.panel==Panel::Help) {v.panel=v.beforeHelp;return;}
+        if (v.panel==Panel::Drives) {
+            if (k==Escape || k==Backspace || k==Left || k=='l') {
+                v.panel=v.beforeDrives;
+                v.notice.clear();
+                return;
+            }
+            if (k=='r') {showDrives(true);return;}
+        } else if (k=='l') {showDrives();return;}
         if (k==Escape) {
             if (v.panel!=Panel::Player && v.hasTrack()) v.panel=Panel::Player;
             else if (v.panel==Panel::Player && v.fullscreen) v.fullscreen=false;
@@ -213,13 +256,14 @@ struct App {
             v.selected=v.index;
             return;
         }
-        if (v.panel==Panel::Queue || v.panel==Panel::Files) {
-            bool files=v.panel==Panel::Files;
-            int& cursor=files?v.cursor:v.selected;
-            int n=files?int(v.files.size()):int(v.queue.size());
-            if (files && (k==Backspace || k==Left)) {browse(v.folder.parent_path());return;}
-            if (k==Enter || (k==Right && files)) {
-                if (files) chooseFile();
+        if (v.panel==Panel::Queue || v.panel==Panel::Files || v.panel==Panel::Drives) {
+            const bool files=v.panel==Panel::Files, drives=v.panel==Panel::Drives;
+            int& cursor=drives?v.driveCursor:files?v.cursor:v.selected;
+            int n=drives?int(v.drives.size()):files?int(v.files.size()):int(v.queue.size());
+            if (files && (k==Backspace || k==Left)) {parentFolder();return;}
+            if (k==Enter || (k==Right && (files || drives))) {
+                if (drives) openDrive();
+                else if (files) chooseFile();
                 else {v.panel=Panel::Player;failures=0;start(cursor);}
                 return;
             }

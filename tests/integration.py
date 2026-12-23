@@ -132,6 +132,29 @@ def files(folder):
         p.read(2, b"o", b"FILES")
         p.quit()
 
+def drives(folder):
+    with Player(folder) as p:
+        p.read(4, until=b"L Drives")
+        p.read(3, b"l", b"DRIVES")
+        p.read(3, b"r", b"Drive list refreshed")
+        p.read(3, b"\x1b", b"FILES")
+        p.read(3, b"L", b"DRIVES")
+        # On Unix the first volume is the filesystem root.
+        p.read(3, b"\x1b[H\r", b"<LIST>")
+        p.read(3, b"\x7f", b"DRIVES")
+        p.read(3, b"\x1b[C", b"FILES")
+        p.read(3, b"\x1b[D", b"DRIVES")
+        p.quit()
+    with Player(folder, "--demo") as p:
+        p.read(5, until=b"Midnight Bus")
+        p.read(3, b" ", b"PAUSE")
+        p.read(3, b"l", b"DRIVES")
+        p.read(3, b"\x1b", b"PAUSE")
+        p.read(3, b"\t", b"QUEUE")
+        p.read(3, b"l", b"DRIVES")
+        p.read(3, b"l", b"QUEUE")
+        p.quit()
+
 def mixed_queue(folder):
     fixtures = Path(__file__).resolve().parent / "fixtures"
     folder.mkdir()
@@ -163,6 +186,7 @@ if sys.argv[2:] == ["--audio-test"]:
 with tempfile.TemporaryDirectory() as temp:
     interactive(Path(temp))
     startup(Path(temp))
+    drives(Path(temp))
     files(Path(temp))
     mixed_queue(Path(temp) / "mixed")
-print("Controls, screen sizes, queue, auto-skip, browser and terminal restoration passed.")
+print("Controls, screen sizes, queue, auto-skip, drives, browser and terminal restoration passed.")

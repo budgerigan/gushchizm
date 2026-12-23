@@ -87,6 +87,7 @@ void controls(Screen& s,const State& v,const Palette& p,int pad) {
         auto rate=i.sourceRate%1000 ? real(i.sourceRate/1000.) : std::to_string(i.sourceRate/1000);
         tag(rate+" kHz",p.dim);
     }
+    tag("L Drives",p.dim);
 }
 
 void spectrum(Screen& s,const Analyzer& a,int y,int h,const Palette& p) {
@@ -202,31 +203,41 @@ void player(Screen& s,const State& v,const Analyzer& a,const Palette& p) {
 }
 
 void list(Screen& s,const State& v,const Palette& p) {
-    bool files=v.panel==Panel::Files;
-    int n=files?int(v.files.size()):int(v.queue.size());
-    int cur=files?v.cursor:v.selected;
-    s.text(2,1,files?"FILES":"QUEUE",p.accent);
+    const bool files=v.panel==Panel::Files, drives=v.panel==Panel::Drives;
+    const int n=drives?int(v.drives.size()):files?int(v.files.size()):int(v.queue.size());
+    const int cur=drives?v.driveCursor:files?v.cursor:v.selected;
+    s.text(2,1,drives?"DRIVES":files?"FILES":"QUEUE",p.accent);
     std::string count=n?std::to_string(cur+1)+" / "+std::to_string(n):"0 / 0";
     s.right(s.w-2,1,count,p.dim);
-    s.text(9,1,files?utf(v.folder):"Playback order",p.text,p.bg,s.w-int(count.size())-13);
+    const auto heading=drives?"Select a volume":files?utf(v.folder):"Playback order";
+    s.text(10,1,heading,p.text,p.bg,s.w-int(count.size())-14);
     s.fill(2,2,s.w-4,p.bg,U'─',p.faint);
     int rows=s.h-6;
     int first=std::clamp(cur-rows/2,0,std::max(0,n-rows));
-    if (!n) s.text(2,4,"No music here. Press D for the demo.",p.dim);
+    if (!n) s.text(2,4,drives?"No drives found. Press R to refresh.":"No music here. Press D for the demo.",p.dim);
     for (int row=0;row<rows && first+row<n;++row) {
         int i=first+row,y=row+3;
-        const auto& path=files?v.files[i].file:v.queue[i];
-        bool dir=files && v.files[i].directory;
-        bool active=v.hasTrack() && v.queue[v.index]==path && (files || i==v.index);
-        bool sel=i==cur;
-        int bg=sel?p.faint:p.bg, fg=active||dir?p.accent:p.text;
+        const bool sel=i==cur;
+        const int bg=sel?p.faint:p.bg;
         s.fill(1,y,s.w-2,bg);
         if (sel) s.put(1,y,U'▌',p.accent,bg);
+        if (drives) {
+            const auto& drive=v.drives[i];
+            const int split=std::max(25,s.w*2/5);
+            s.right(6,y,two(i+1),sel?p.text:p.sub,bg);
+            s.text(8,y,drive.label,p.accent,bg,split-10);
+            s.text(split,y,utf(drive.root),sel?p.text:p.dim,bg,s.w-split-2);
+            continue;
+        }
+        const auto& path=files?v.files[i].file:v.queue[i];
+        const auto kind=files?v.files[i].kind:EntryKind::Track;
+        const bool dir=kind!=EntryKind::Track;
+        const bool active=!dir && v.hasTrack() && v.queue[v.index]==path && (files || i==v.index);
         if (active) s.put(3,y,U'►',p.accent,bg);
         else s.right(6,y,two(i+1),sel?p.text:p.sub,bg);
-        std::string label=dir && path==v.folder.parent_path()?"../":name(path)+(dir?"/":"");
-        s.text(8,y,label,fg,bg,s.w-(files?28:18));
-        s.right(s.w-(files?12:2),y,dir?"<DIR>":format(path),dir?p.accent:p.dim,bg);
+        const auto label=kind==EntryKind::Drives?"..  Drives":kind==EntryKind::Parent?"../":name(path)+(dir?"/":"");
+        s.text(8,y,label,active||dir?p.accent:p.text,bg,s.w-(files?28:18));
+        s.right(s.w-(files?12:2),y,kind==EntryKind::Drives?"<LIST>":dir?"<DIR>":format(path),dir?p.accent:p.dim,bg);
         if (files && !dir) s.right(s.w-2,y,real(v.files[i].bytes/1048576.)+" M",sel?p.text:p.dim,bg);
     }
     auto now=v.hasTrack()?"Now    "+name(v.queue[v.index]):"Ready  /  Audio files and tracker modules";
@@ -244,7 +255,7 @@ void help(Screen& s,const Palette& p) {
         {"4  5  6  7","Spectrum, scope, history, split"},
         {"V    C","Next view, cycle palette"},
         {"F    Esc","Fullscreen, back"},
-        {"O    Tab","Open files, queue"},
+        {"O    L    Tab","Files, drives, queue"},
         {"Enter   Backspace","Play or open, parent folder"},
         {"PgUp / PgDn","Page through files or queue"},
         {"D    T","Demo, reconnect audio"},
@@ -266,8 +277,10 @@ void footer(Screen& s,const State& v,const Palette& p) {
         x=s.text(x,y,label,p.dim)+2;
     };
     switch (v.panel) {
-        case Panel::Files: key("Enter","Open"); key("BS","Parent"); key("D","Demo"); key("Esc","Back");break;
-        case Panel::Queue: key("Enter","Play");key("Tab","Back");key("O","Files");break;
+        case Panel::Files:
+            key("Enter","Open"); key("L","Drives"); key("BS","Parent"); key("Esc","Back"); key("D","Demo"); break;
+        case Panel::Drives: key("Enter","Open"); key("R","Refresh"); key("Esc","Back"); break;
+        case Panel::Queue: key("Enter","Play");key("Tab","Back");key("O","Files");key("L","Drives");break;
         case Panel::Help: key("Esc","Back");break;
         case Panel::Player: break;
     }
