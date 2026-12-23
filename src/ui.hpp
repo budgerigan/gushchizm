@@ -3,11 +3,10 @@
 #include "engine.hpp"
 #include "visualizers.hpp"
 #include <chrono>
-#include <filesystem>
+#include "formats.hpp"
 #include <vector>
 
 namespace gushchizm {
-namespace fs=std::filesystem;
 using Time=std::chrono::steady_clock;
 struct Entry {
     fs::path file;
@@ -32,7 +31,5 @@ struct State {
     Time::time_point noticeUntil{};
     bool hasTrack() const { return !queue.empty(); }
 };
-std::string utf(const fs::path& path);
-std::string format(const fs::path& path);
 void paint(Screen& s,const State& v,const Analyzer& a);
 }

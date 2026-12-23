@@ -6,17 +6,6 @@
 #include <cstdio>
 
 namespace gushchizm {
-std::string utf(const fs::path& path) {
-    auto u=path.u8string();
-    return {reinterpret_cast<const char*>(u.data()),u.size()};
-}
-std::string format(const fs::path& path) {
-    if (path.empty()) return "SYNTH";
-    auto ext=utf(path.extension());
-    if (!ext.empty()) ext.erase(0,1);
-    for (auto& ch:ext) ch=char(std::toupper(static_cast<unsigned char>(ch)));
-    return ext;
-}
 namespace {
 std::string two(int n) {return (n<10?"0":"")+std::to_string(n);}
 std::string clockText(Frames frames) {
@@ -240,7 +229,7 @@ void list(Screen& s,const State& v,const Palette& p) {
         s.right(s.w-(files?12:2),y,dir?"<DIR>":format(path),dir?p.accent:p.dim,bg);
         if (files && !dir) s.right(s.w-2,y,real(v.files[i].bytes/1048576.)+" M",sel?p.text:p.dim,bg);
     }
-    auto now=v.hasTrack()?"Now    "+name(v.queue[v.index]):"Ready  /  WAV   MP3   FLAC";
+    auto now=v.hasTrack()?"Now    "+name(v.queue[v.index]):"Ready  /  Audio files and tracker modules";
     s.text(2,s.h-3,v.notice.empty()?now:v.notice,v.notice.empty()?p.dim:p.warning,p.bg,s.w-4);
 }
 
@@ -301,7 +290,7 @@ void paint(Screen& s,const State& v,const Analyzer& a) {
     }
     wordmark(s,2,0,p);
     s.right(s.w-2,0,v.panel==Panel::Help?"KEYBOARD":v.noDevice?"NO DEVICE  T Retry":
-            v.silent?"SILENT MODE":"1.1",p.dim);
+            v.silent?"SILENT MODE":GUSHCHIZM_SERIES,p.dim);
     if (v.panel==Panel::Help) help(s,p);
     else list(s,v,p);
     footer(s,v,p);

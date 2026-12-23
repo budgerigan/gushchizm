@@ -12,7 +12,7 @@
 namespace gushchizm {
 using namespace std::chrono_literals;
 namespace {
-constexpr auto usage=R"(gushchizm 1.1   /   Terminal music player
+constexpr auto usage="gushchizm " GUSHCHIZM_SERIES R"(   /   Terminal music player
 Usage: gushchizm [options] [file or directory ...]
   No arguments      Open the file selector in this directory
   --demo            Play Midnight Bus, the built-in synth track
@@ -27,16 +27,13 @@ Usage: gushchizm [options] [file or directory ...]
   --version         Print version
   --                Treat remaining arguments as paths
 
-MP3, FLAC and WAV. Directories are read one level deep.
+MP3, WAV, FLAC, AIFF, Ogg Vorbis, Opus, AAC, M4A, ALAC, MOD, XM, S3M, IT.
+Directories are read one level deep.
 Space pause  Left/Right seek  Up/Down volume  N/P next/prev
 1-7 view   V next view   C palette   F fullscreen   Esc back
 O files   Tab queue   D demo   ? help   Q quit
 )";
 
-bool supported(const fs::path& path) {
-    auto ext=format(path);
-    return ext=="WAV" || ext=="FLAC" || ext=="MP3";
-}
 std::vector<Entry> scan(const fs::path& path,bool folders,std::error_code& ec) {
     std::vector<Entry> result;
     for (fs::directory_iterator it(path,ec),end; !ec && it!=end; it.increment(ec)) {
@@ -297,7 +294,7 @@ int launch(const std::vector<fs::path>& args) {
         if (flags && arg=="--") { flags=false; continue; }
         if (flags && arg.starts_with('-')) {
             if (arg=="--help" || arg=="-h") {std::cout<<usage;return 0;}
-            else if (arg=="--version") {std::cout<<"gushchizm 1.1.0\n";return 0;}
+            else if (arg=="--version") {std::cout<<"gushchizm " GUSHCHIZM_VERSION "\n";return 0;}
             else if (arg=="--ascii") app->screen.ascii=true;
             else if (arg=="--fullscreen") v.fullscreen=true;
             else if (arg=="--256") app->screen.trueColor=false;
@@ -327,7 +324,7 @@ int launch(const std::vector<fs::path>& args) {
             std::error_code ec;
             auto list=scan(path,false,ec);
             if (ec) throw std::runtime_error("Cannot read folder: "+arg);
-            if (list.empty()) {v.folder=path;app->message("No WAV, MP3 or FLAC in this folder.");}
+            if (list.empty()) {v.folder=path;app->message("No supported audio files in this folder.");}
             for (auto& f:list) v.queue.push_back(f.file);
         } else if (fs::is_regular_file(path) && supported(path)) {
             v.queue.push_back(path);

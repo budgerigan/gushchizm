@@ -28,6 +28,9 @@ struct Output {
 using Pull = void(*)(void*, Frame*, std::size_t) noexcept;
 // Called only on the decoder worker. Throw std::runtime_error on failure.
 std::unique_ptr<Decoder> openFile(const std::filesystem::path& path);
+std::unique_ptr<Decoder> openOgg(const std::filesystem::path& path);
+std::unique_ptr<Decoder> openTracker(const std::filesystem::path& path);
+std::unique_ptr<Decoder> openMedia(const std::filesystem::path& path);
 // Called on main thread. Return an active device, or throw std::runtime_error.
 std::unique_ptr<Output> openOutput(Pull pull, void* context);
 }

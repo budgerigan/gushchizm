@@ -1,7 +1,8 @@
 # gushchizm
 
 A C++20 terminal player inspired by Cubic Player for DOS.
-Play MP3, FLAC and WAV with seven live visualizers.
+Seven live visualizers. Plays MP3, FLAC, WAV, AIFF, Ogg Vorbis, Opus,
+AAC, M4A (AAC or ALAC) and tracker modules (MOD, XM, S3M, IT).
 
 ![Ridge spectral landscape, Deck spectrum and Vector stereo scope](docs/preview.gif)
 
@@ -16,6 +17,7 @@ Download and extract the ZIP, then run the installer inside.
 
 Both installers work offline and update your user `PATH` (zsh or bash on macOS).
 Reopen your terminal and run **`gushchizm`** from any folder.
+Windows N needs the Media Feature Pack for AAC and ALAC.
 The builds are unsigned by a publisher and may trigger an OS warning.
 
 ```sh
@@ -29,6 +31,6 @@ gushchizm "song.flac"
 
 ## Build from source
 
-Requires CMake 3.20+ and Xcode Command Line Tools or Visual Studio 2022 with C++. [miniaudio](https://github.com/mackron/miniaudio) is included.
+Requires CMake 3.20+ and Xcode Command Line Tools or Visual Studio 2022 with C++. The first build downloads checksum-pinned Xiph libraries and libxmp-lite.
 
 Run `./build-macos.sh --install` or `.\build-windows.cmd --install`. Omit `--install` for a portable build.

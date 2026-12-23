@@ -1,5 +1,6 @@
 #include "platform.hpp"
 #include "tags.hpp"
+#include "formats.hpp"
 #include "miniaudio.h"
 
 #include <algorithm>
@@ -103,7 +104,15 @@ public:
 } // namespace
 
 std::unique_ptr<Decoder> openFile(const std::filesystem::path& path) {
-    return std::make_unique<FileDecoder>(path);
+    switch (codec(path)) {
+    case Codec::Builtin: return std::make_unique<FileDecoder>(path);
+    case Codec::Ogg: return openOgg(path);
+    case Codec::Tracker: return openTracker(path);
+#if defined(_WIN32) || defined(__APPLE__)
+    case Codec::Media: return openMedia(path);
+#endif
+    default: throw std::runtime_error("Unsupported audio format");
+    }
 }
 
 std::unique_ptr<Output> openOutput(Pull pull, void* context) {

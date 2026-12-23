@@ -5,6 +5,7 @@ from pathlib import Path
 import pty
 import re
 import select
+import shutil
 import struct
 import subprocess
 import sys
@@ -130,8 +131,25 @@ def files(folder):
         p.read(2, b"o", b"FILES")
         p.quit()
 
+def mixed_queue(folder):
+    fixtures = Path(__file__).resolve().parent / "fixtures"
+    folder.mkdir()
+    shutil.copyfile(fixtures / "tone.ogg", folder / "01 Трек.OGG")
+    (folder / "02 broken.xm").write_bytes(b"not a module")
+    shutil.copyfile(fixtures / "tone.opus", folder / "03 next.OpUs")
+    shutil.copyfile(fixtures / "tone.it", folder / "04 last.IT")
+    (folder / "05 ignore.txt").write_text("not audio")
+    with Player(folder, ".") as p:
+        p.read(5, until=b"Test tone")
+        p.read(5, until=b"Cannot play")
+        p.read(5, until=b"Test tone")
+        p.read(5, until=b"gushchizm test")
+        p.quit()
+        assert b"ignore.txt" not in p.output
+
 with tempfile.TemporaryDirectory() as temp:
     interactive(Path(temp))
     startup(Path(temp))
     files(Path(temp))
+    mixed_queue(Path(temp) / "mixed")
 print("Controls, screen sizes, queue, auto-skip, browser and terminal restoration passed.")

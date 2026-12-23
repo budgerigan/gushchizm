@@ -45,6 +45,7 @@ jobs:
           pkg=gushchizm-macos-universal
           mkdir "$pkg"
           cp build/gushchizm README.md launchers/*.command "$pkg/"
+          cp -R build/licenses "$pkg/"
           cp install-macos.sh "$pkg/Install.command"
           chmod +x "$pkg/"*.command
           lipo "$pkg/gushchizm" -verify_arch arm64 x86_64
@@ -62,6 +63,7 @@ jobs:
           $pkg = 'gushchizm-windows-x64'
           New-Item -ItemType Directory -Path $pkg
           Copy-Item build/Release/gushchizm.exe, README.md, install-windows.cmd -Destination $pkg
+          Copy-Item -Recurse build/licenses -Destination $pkg
           Compress-Archive -Path $pkg -DestinationPath "$pkg.zip"
           Expand-Archive -Path "$pkg.zip" -DestinationPath unpacked
           ./tests/install-windows.ps1 -PackageDir "./unpacked/$pkg"
@@ -96,4 +98,6 @@ jobs:
           sha256sum "${assets[@]}" > SHA256SUMS.txt
           gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "gushchizm $tag" \
-            --notes 'Extract the ZIP for your platform and run Install.command (macOS, Intel or Apple Silicon) or install-windows.cmd (Windows x64). Reopen your terminal and type `gushchizm`. Both packages include the player and update PATH for your account. The builds are not notarized or publisher-signed.'
+            --notes 'Added Ogg Vorbis, Opus, AIFF, AAC, M4A, Apple Lossless, MOD, XM, S3M and IT playback.
+
+          Extract the ZIP for your platform and run Install.command (macOS, Intel or Apple Silicon) or install-windows.cmd (Windows x64). Reopen your terminal and type `gushchizm`. Both packages include the player and update PATH for your account. The builds are not notarized or publisher-signed.'
